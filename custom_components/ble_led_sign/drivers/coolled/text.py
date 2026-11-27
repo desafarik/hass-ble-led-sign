@@ -136,7 +136,12 @@ def _render_text_bitmap(
     color_type: int = COLOR_TYPE_SINGLE,
     text_color: tuple[int, int, int] = (255, 255, 255),
 ) -> tuple[list[int], list[int]]:
-    """Render text into per-character widths (in columns) and dot-matrix bytes."""
+    """Render text into per-character widths (in columns) and dot-matrix bytes.
+
+    For RGB matrices (color_type >= 2): produces 3 sequential planes (R, G, B)
+    matching Arduino LED1248 protocol: Plane → Column → Byte.
+    For mono/7-color: single plane.
+    """
     if not text:
         text = " "
 
@@ -152,11 +157,10 @@ def _render_text_bitmap(
     dummy = Image.new("1", (1, 1))
     draw = ImageDraw.Draw(dummy)
     char_widths: list[int] = []  # widths in COLUMNS (not bytes)
-    chunks: list[bytes] = []
 
-    # CoolLED text command (0x02) only supports single color per character.
-    # For color displays, use the resolved palette color (luminance) as single plane.
-    # True RGB text should use draw command (0x03) via write service.
+    # Collect 1-bit glyph masks for all characters
+    glyph_masks: list[tuple[list[int], int]] = []  # (mask_data, width)
+    total_width = 0
 
     for char in text:
         # Get accurate bbox for this character
@@ -174,14 +178,63 @@ def _render_text_bitmap(
         y_offset = (height - font_size) // 2
         img.paste(glyph_img, (0, max(0, y_offset)))
 
-        # Encode to column-major bytes
-        glyph_bytes = _glyph_column_bytes(list(img.getdata()), width, height)
-        char_widths.append(width)  # protocol expects column count per character
+        # Store 1-bit mask data (flat list of 0/1)
+        mask_data = list(img.getdata())
+        glyph_masks.append((mask_data, width))
+        char_widths.append(width)
+        total_width += width
 
-        chunks.append(bytes(glyph_bytes))
+    # Encode glyph masks to column-major bytes
+    # For RGB: 3 sequential planes (R, G, B), each plane = total_width * 2 bytes
+    # For mono: 1 plane
+    is_rgb = color_type >= 2
 
-    matrix = b"".join(chunks)
-    return char_widths, list(matrix)
+    matrix: list[int] = []
+
+    if is_rgb:
+        # RGB: encode each plane separately using text_color channels
+        # Plane order: R (channel 0), G (channel 1), B (channel 2) - matches Arduino LED1248
+        for channel in range(3):
+            plane_bytes: list[int] = []
+            for mask_data, width in glyph_masks:
+                # Create a temporary pixel accessor for _encode_column_plane
+                # We need to simulate pixels[width][height] where each pixel is either text_color or black
+                class MaskPixels:
+                    def __init__(self, mask, w, h, color, ch):
+                        self.mask = mask
+                        self.w = w
+                        self.h = h
+                        self.color = color
+                        self.ch = ch
+                    def __getitem__(self, pos):
+                        col, row = pos
+                        idx = row * self.w + col
+                        if self.mask[idx]:
+                            return self.color
+                        return (0, 0, 0)
+
+                mask_pixels = MaskPixels(mask_data, width, height, text_color, channel)
+                plane_bytes.extend(_encode_column_plane(mask_pixels, width, height, channel, 128, False))
+            matrix.extend(plane_bytes)
+    else:
+        # Mono/7-color: single plane (luminance of text_color)
+        plane_bytes: list[int] = []
+        for mask_data, width in glyph_masks:
+            class MaskPixels:
+                def __init__(self, mask, w, h):
+                    self.mask = mask
+                    self.w = w
+                    self.h = h
+                def __getitem__(self, pos):
+                    col, row = pos
+                    idx = row * self.w + col
+                    return (255, 255, 255) if self.mask[idx] else (0, 0, 0)
+
+            mask_pixels = MaskPixels(mask_data, width, height)
+            plane_bytes.extend(_encode_column_plane(mask_pixels, width, height, None, 128, False))
+        matrix.extend(plane_bytes)
+
+    return char_widths, matrix
 
 
 def render_text_to_image(
