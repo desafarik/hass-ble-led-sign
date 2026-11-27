@@ -60,5 +60,5 @@
     "blesession>=0.10.0",
     "imagespec[datamatrix]>=1.2.1"
   ],
-  "version": "2.5.0"
+  "version": "2.5.1"
 }
