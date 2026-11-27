@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -135,20 +136,22 @@ def _render_text_bitmap(
     color_type: int = COLOR_TYPE_SINGLE,
     text_color: tuple[int, int, int] = (255, 255, 255),
 ) -> tuple[list[int], list[int]]:
-    """Render text into per-character widths and dot-matrix bytes."""
+    """Render text into per-character widths (in columns) and dot-matrix bytes."""
     if not text:
         text = " "
 
-    # Use larger font that fills ~80% of matrix height, centered vertically
+    # Use bundled Galmuri font (has Cyrillic + Latin, pixel-perfect)
     font_size = max(10, int(height * 0.85))
+    font_path = Path(__file__).resolve().parents[2] / "fonts" / "galmuri" / "Galmuri14.ttf"
     try:
-        font = ImageFont.truetype("arial.ttf", font_size)
+        font = ImageFont.truetype(str(font_path), font_size)
     except OSError:
+        # Fallback to default if bundled font missing
         font = ImageFont.load_default()
 
     dummy = Image.new("1", (1, 1))
     draw = ImageDraw.Draw(dummy)
-    char_widths: list[int] = []
+    char_widths: list[int] = []  # widths in COLUMNS (not bytes)
     chunks: list[bytes] = []
 
     # CoolLED text command (0x02) only supports single color per character.
@@ -157,8 +160,8 @@ def _render_text_bitmap(
 
     for char in text:
         bbox = draw.textbbox((0, 0), char, font=font)
-        width = max(1, bbox[2] - bbox[0])
-        # Create image at font size, then center vertically in matrix height
+        width = max(1, bbox[2] - bbox[0])  # character width in COLUMNS
+        # Create glyph at font size, then center vertically in matrix height
         glyph_img = Image.new("1", (width, font_size), 0)
         ImageDraw.Draw(glyph_img).text((0, 0), char, font=font, fill=1)
         # Center vertically in full matrix height
@@ -166,7 +169,7 @@ def _render_text_bitmap(
         y_offset = (height - font_size) // 2
         img.paste(glyph_img, (0, max(0, y_offset)))
         glyph_bytes = _glyph_column_bytes(list(img.getdata()), width, height)
-        char_widths.append(len(glyph_bytes))
+        char_widths.append(width)  # protocol expects column count, not byte count
 
         chunks.append(bytes(glyph_bytes))
 
