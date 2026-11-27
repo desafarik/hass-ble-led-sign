@@ -184,6 +184,66 @@ def _render_text_bitmap(
     return char_widths, list(matrix)
 
 
+def render_text_to_image(
+    text: str,
+    height: int,
+    text_color: tuple[int, int, int] = (255, 255, 255),
+    background: tuple[int, int, int] = (0, 0, 0),
+) -> Image.Image:
+    """Render text to a PIL RGB image for draw command (0x03).
+
+    Used for RGB matrices where text command (0x02) doesn't support color.
+    """
+    if not text:
+        text = " "
+
+    # Use bundled Galmuri font (has Cyrillic + Latin, pixel-perfect)
+    font_size = max(10, int(height * 0.85))
+    font_path = Path(__file__).resolve().parents[2] / "fonts" / "galmuri" / "Galmuri14.ttf"
+    try:
+        font = ImageFont.truetype(str(font_path), font_size)
+    except OSError:
+        font = ImageFont.load_default()
+
+    dummy = Image.new("1", (1, 1))
+    draw = ImageDraw.Draw(dummy)
+
+    # First pass: measure total width
+    total_width = 0
+    char_images = []
+    for char in text:
+        bbox = draw.textbbox((0, 0), char, font=font)
+        left, top, right, bottom = bbox
+        width = max(1, right - left)
+
+        # Create glyph image
+        glyph_img = Image.new("1", (width, font_size), 0)
+        ImageDraw.Draw(glyph_img).text((-left, -top), char, font=font, fill=1)
+        char_images.append((glyph_img, width))
+        total_width += width
+
+    # Create full image
+    img = Image.new("RGB", (total_width, height), background)
+    y_offset = (height - font_size) // 2
+
+    x_pos = 0
+    for glyph_img, width in char_images:
+        # Convert 1-bit glyph to RGB
+        glyph_rgb = Image.new("RGB", (width, font_size), background)
+        glyph_pixels = glyph_img.load()
+        rgb_pixels = glyph_rgb.load()
+        for gx in range(width):
+            for gy in range(font_size):
+                if glyph_pixels[gx, gy]:
+                    rgb_pixels[gx, gy] = text_color
+
+        # Paste centered vertically
+        img.paste(glyph_rgb, (x_pos, max(0, y_offset)))
+        x_pos += width
+
+    return img
+
+
 def build_text_frames(
     text: str,
     rows: int = 12,

@@ -42,6 +42,7 @@ from .text import (
     images_to_animation_bytes,
     load_animated_images,
     parse_jt_file,
+    render_text_to_image,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -170,16 +171,31 @@ class CoolledClient:
         text: str,
         text_color: tuple[int, int, int] = (255, 255, 255),
     ) -> None:
-        await self._write(cmd_begin_transfer())
-        frames = await to_thread(
-            lambda: build_text_frames(
-                text,
-                self.device.rows,
-                color_type=self.device.color_type,
-                text_color=text_color,
+        # For RGB matrices (color_type >= 2), text command (0x02) doesn't support color.
+        # Render text as image and use draw command (0x03) which supports full RGB.
+        if self.device.color_type >= 2:  # COLOR_TYPE_COLORFUL and above
+            await self._write(cmd_begin_transfer())
+            bitmap = await to_thread(
+                lambda: image_to_draw_bytes(
+                    render_text_to_image(text, self.device.rows, text_color=text_color),
+                    self.device.columns,
+                    self.device.rows,
+                    color_type=self.device.color_type,
+                )
             )
-        )
-        await self._send_chunked_transfer(frames)
+            await self._send_chunked_transfer(build_draw_frames(bitmap))
+        else:
+            # Mono/7-color: use native text command (0x02)
+            await self._write(cmd_begin_transfer())
+            frames = await to_thread(
+                lambda: build_text_frames(
+                    text,
+                    self.device.rows,
+                    color_type=self.device.color_type,
+                    text_color=text_color,
+                )
+            )
+            await self._send_chunked_transfer(frames)
 
 
 async def _with_client(
