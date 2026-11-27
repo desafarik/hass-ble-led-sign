@@ -27,22 +27,40 @@ def _encode_column_plane(
     threshold: int,
     invert: bool,
 ) -> list[int]:
-    """Pack one graffiti bitplane (column-major, 8+4 row layout for 12px height)."""
+    """Pack one graffiti bitplane (column-major).
+
+    Layout depends on matrix height:
+    - Up to 12 rows: 8+4 layout (upper byte rows 0-7, lower byte bits 3-0 for rows 8-11)
+    - 13-16 rows: 8+8 layout (upper byte rows 0-7, lower byte bits 7-0 for rows 8-15)
+    """
     result: list[int] = []
+    use_8plus8 = rows > 12
     for col in range(columns):
         upper = 0
         lower = 0
+        # Upper byte: rows 0-7 (MSB = row 0)
         for row in range(min(8, rows)):
             r, g, b = pixels[col, row]
             lit = _pixel_lit(r, g, b, channel, threshold, invert)
             if lit:
                 upper |= 1 << (7 - row)
-        for row in range(8, min(12, rows)):
-            r, g, b = pixels[col, row]
-            lit = _pixel_lit(r, g, b, channel, threshold, invert)
-            if lit:
-                lower |= 1 << (11 - row)
-        result.extend([upper, lower & 0x0F])
+        # Lower byte: rows 8-11 (4 bits) or 8-15 (8 bits)
+        if use_8plus8:
+            # 8+8 layout for 13-16 row matrices: MSB = row 8
+            for row in range(8, min(16, rows)):
+                r, g, b = pixels[col, row]
+                lit = _pixel_lit(r, g, b, channel, threshold, invert)
+                if lit:
+                    lower |= 1 << (15 - row)
+        else:
+            # 8+4 layout for up to 12 row matrices: LSB = row 11
+            for row in range(8, min(12, rows)):
+                r, g, b = pixels[col, row]
+                lit = _pixel_lit(r, g, b, channel, threshold, invert)
+                if lit:
+                    lower |= 1 << (11 - row)
+            lower &= 0x0F  # Only lower 4 bits used
+        result.extend([upper, lower])
     return result
 
 
@@ -61,18 +79,34 @@ def _pixel_lit(
 
 
 def _glyph_column_bytes(pixels, width: int, height: int) -> list[int]:
-    """Encode a 1-bit character glyph into column-major bytes."""
+    """Encode a 1-bit character glyph into column-major bytes.
+
+    Layout depends on matrix height:
+    - Up to 12 rows: 8+4 layout (upper byte rows 0-7, lower byte bits 3-0 for rows 8-11)
+    - 13-16 rows: 8+8 layout (upper byte rows 0-7, lower byte bits 7-0 for rows 8-15)
+    """
     row_bytes: list[int] = []
+    use_8plus8 = height > 12
     for col in range(width):
         upper = 0
         lower = 0
+        # Upper byte: rows 0-7 (MSB = row 0)
         for row in range(min(8, height)):
             if pixels[row * width + col]:
                 upper |= 1 << (7 - row)
-        for row in range(8, min(12, height)):
-            if pixels[row * width + col]:
-                lower |= 1 << (11 - row)
-        row_bytes.extend([upper, lower & 0x0F])
+        # Lower byte: rows 8-11 (4 bits) or 8-15 (8 bits)
+        if use_8plus8:
+            # 8+8 layout for 13-16 row matrices: MSB = row 8
+            for row in range(8, min(16, height)):
+                if pixels[row * width + col]:
+                    lower |= 1 << (15 - row)
+        else:
+            # 8+4 layout for up to 12 row matrices: LSB = row 11
+            for row in range(8, min(12, height)):
+                if pixels[row * width + col]:
+                    lower |= 1 << (11 - row)
+            lower &= 0x0F  # Only lower 4 bits used
+        row_bytes.extend([upper, lower])
     return row_bytes
 
 
