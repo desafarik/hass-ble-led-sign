@@ -75,6 +75,7 @@ def render_image(entity_id, device, service, hass):
     payload = service.data.get("payload", "")
 
     # Preprocess icon values to support weather icon mapping
+    # Also auto-center text vertically if y not specified
     if isinstance(payload, list):
         for element in payload:
             if (
@@ -83,6 +84,12 @@ def render_image(entity_id, device, service, hass):
                 and "value" in element
             ):
                 element["value"] = map_weather_icon(str(element["value"]))
+            # Auto-center text vertically if y not specified
+            if isinstance(element, dict) and element.get("type") == "text":
+                if "y" not in element and "y_start" not in element:
+                    # Use font size to estimate text height, center in matrix
+                    size = element.get("size", 14)
+                    element["y"] = max(0, (device.height - size) // 2)
 
     try:
         return render(
