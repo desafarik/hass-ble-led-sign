@@ -15,7 +15,7 @@ from ...const import (
     MAX_ANIMATION_FRAMES,
     TEXT_CHUNK_SIZE,
 )
-from .colors import luminance, resolve_color, rgb_planes_active
+from .colors import luminance, resolve_color
 from .protocol import build_frame, xor_checksum
 
 
@@ -139,7 +139,8 @@ def _render_text_bitmap(
     if not text:
         text = " "
 
-    font_size = max(8, height - 2)
+    # Use larger font that fills ~80% of matrix height, centered vertically
+    font_size = max(10, int(height * 0.85))
     try:
         font = ImageFont.truetype("arial.ttf", font_size)
     except OSError:
@@ -149,27 +150,25 @@ def _render_text_bitmap(
     draw = ImageDraw.Draw(dummy)
     char_widths: list[int] = []
     chunks: list[bytes] = []
-    planes = (
-        rgb_planes_active(*text_color)
-        if color_type != COLOR_TYPE_SINGLE
-        else (True, False, False)
-    )
+
+    # CoolLED text command (0x02) only supports single color per character.
+    # For color displays, use the resolved palette color (luminance) as single plane.
+    # True RGB text should use draw command (0x03) via write service.
 
     for char in text:
         bbox = draw.textbbox((0, 0), char, font=font)
         width = max(1, bbox[2] - bbox[0])
+        # Create image at font size, then center vertically in matrix height
+        glyph_img = Image.new("1", (width, font_size), 0)
+        ImageDraw.Draw(glyph_img).text((0, 0), char, font=font, fill=1)
+        # Center vertically in full matrix height
         img = Image.new("1", (width, height), 0)
-        ImageDraw.Draw(img).text((0, 0), char, font=font, fill=1)
+        y_offset = (height - font_size) // 2
+        img.paste(glyph_img, (0, max(0, y_offset)))
         glyph_bytes = _glyph_column_bytes(list(img.getdata()), width, height)
         char_widths.append(len(glyph_bytes))
 
-        if color_type == COLOR_TYPE_SINGLE:
-            chunks.append(bytes(glyph_bytes))
-            continue
-
-        zero_plane = bytes([0, 0] * (len(glyph_bytes) // 2))
-        for plane_on in planes:
-            chunks.append(bytes(glyph_bytes if plane_on else zero_plane))
+        chunks.append(bytes(glyph_bytes))
 
     matrix = b"".join(chunks)
     return char_widths, list(matrix)
