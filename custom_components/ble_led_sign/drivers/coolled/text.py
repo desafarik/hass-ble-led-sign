@@ -159,17 +159,24 @@ def _render_text_bitmap(
     # True RGB text should use draw command (0x03) via write service.
 
     for char in text:
+        # Get accurate bbox for this character
         bbox = draw.textbbox((0, 0), char, font=font)
-        width = max(1, bbox[2] - bbox[0])  # character width in COLUMNS
-        # Create glyph at font size, then center vertically in matrix height
+        left, top, right, bottom = bbox
+        width = max(1, right - left)  # character width in COLUMNS
+
+        # Create glyph image at exact bbox size, draw at offset to handle bearing
         glyph_img = Image.new("1", (width, font_size), 0)
-        ImageDraw.Draw(glyph_img).text((0, 0), char, font=font, fill=1)
+        # Draw at (-left, -top) to align glyph origin to (0,0) of glyph_img
+        ImageDraw.Draw(glyph_img).text((-left, -top), char, font=font, fill=1)
+
         # Center vertically in full matrix height
         img = Image.new("1", (width, height), 0)
         y_offset = (height - font_size) // 2
         img.paste(glyph_img, (0, max(0, y_offset)))
+
+        # Encode to column-major bytes
         glyph_bytes = _glyph_column_bytes(list(img.getdata()), width, height)
-        char_widths.append(width)  # protocol expects column count, not byte count
+        char_widths.append(width)  # protocol expects column count per character
 
         chunks.append(bytes(glyph_bytes))
 
