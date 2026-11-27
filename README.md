@@ -52,6 +52,18 @@ Use **Configure** to change [Device Password, Retry Count and Packet Delay](docs
 
 Send a custom text message and icon using the `ble_led_sign.write` action:
 
+## Recent Changes
+
+### v2.4.5 — 16-row matrix support for CoolLED (2025-11-28)
+- **Fixed rendering on 64×16 and other 16-row CoolLED matrices** (e.g. CoolLEDX with JT_HW296.03 / ST17H66B controllers).
+- The driver now automatically detects matrix height and uses the correct bit-packing layout:
+  - **≤12 rows**: 8+4 layout (upper byte rows 0–7, lower 4 bits for rows 8–11) — legacy behavior preserved.
+  - **13–16 rows**: 8+8 layout (upper byte rows 0–7, lower byte rows 8–15) — full height now rendered.
+- Fixes: character duplication, horizontal tearing at mid-matrix, missing lower pixels, and truncated `render_preview` images.
+- Backward compatible: 8-row and 12-row panels continue to work unchanged.
+
+Send a custom text message and icon using the `ble_led_sign.write` action:
+
 ```yaml
 action: ble_led_sign.write
 target:
