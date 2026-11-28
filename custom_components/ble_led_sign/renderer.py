@@ -43,6 +43,26 @@ def _make_context(hass, *, default_font, palette):
         if os.path.exists(www_path):
             return www_path
 
+        # 3. Check system font directories (Windows, Linux, macOS)
+        system_font_dirs = [
+            r"C:\Windows\Fonts",  # Windows
+            "/usr/share/fonts",   # Linux
+            "/usr/local/share/fonts",
+            "/System/Library/Fonts",  # macOS
+            "/Library/Fonts",
+            os.path.expanduser("~/Library/Fonts"),
+        ]
+        for font_dir in system_font_dirs:
+            if os.path.isdir(font_dir):
+                sys_path = os.path.join(font_dir, base_name)
+                if os.path.exists(sys_path):
+                    return sys_path
+                # Case-insensitive search for Windows
+                if os.name == "nt":
+                    for fname in os.listdir(font_dir):
+                        if fname.lower() == base_name.lower():
+                            return os.path.join(font_dir, fname)
+
         return None
 
     def history_provider(entity_ids, start, end):
