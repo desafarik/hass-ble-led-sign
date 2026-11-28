@@ -1,5 +1,4 @@
 import os
-import re
 
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.exceptions import HomeAssistantError
@@ -43,26 +42,6 @@ def _make_context(hass, *, default_font, palette):
         if os.path.exists(www_path):
             return www_path
 
-        # 3. Check system font directories (Windows, Linux, macOS)
-        system_font_dirs = [
-            r"C:\Windows\Fonts",  # Windows
-            "/usr/share/fonts",   # Linux
-            "/usr/local/share/fonts",
-            "/System/Library/Fonts",  # macOS
-            "/Library/Fonts",
-            os.path.expanduser("~/Library/Fonts"),
-        ]
-        for font_dir in system_font_dirs:
-            if os.path.isdir(font_dir):
-                sys_path = os.path.join(font_dir, base_name)
-                if os.path.exists(sys_path):
-                    return sys_path
-                # Case-insensitive search for Windows
-                if os.name == "nt":
-                    for fname in os.listdir(font_dir):
-                        if fname.lower() == base_name.lower():
-                            return os.path.join(font_dir, fname)
-
         return None
 
     def history_provider(entity_ids, start, end):
@@ -81,22 +60,6 @@ def _make_context(hass, *, default_font, palette):
         default_font=default_font,
         palette=palette,
     )
-
-
-_HAS_CYRILLIC = re.compile(r"[\u0400-\u04FF]")  # Cyrillic Unicode block
-
-
-def _choose_font(payload) -> str:
-    """Return font name: Galmuri14.ttf for Latin, system font with Cyrillic support if needed."""
-    if not isinstance(payload, list):
-        return "Galmuri14.ttf"
-    for element in payload:
-        if isinstance(element, dict) and element.get("type") == "text":
-            value = str(element.get("value", ""))
-            if _HAS_CYRILLIC.search(value):
-                # Use system font that supports Cyrillic (Arial, DejaVu Sans, etc.)
-                return "Arial"
-    return "Galmuri14.ttf"
 
 
 def render_image(entity_id, device, service, hass):
@@ -128,8 +91,8 @@ def render_image(entity_id, device, service, hass):
                     size = element.get("size", 14)
                     element["y"] = max(0, (device.height - size) // 2)
 
-    # Choose font based on text content (Cyrillic -> system font)
-    font_name = _choose_font(payload)
+    # Use bundled NotoSans-Regular.ttf (supports Latin + Cyrillic + more)
+    font_name = "NotoSans-Regular.ttf"
 
     try:
         return render(

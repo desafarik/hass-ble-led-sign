@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import re
 from io import BytesIO
 from pathlib import Path
 
@@ -20,31 +18,6 @@ from ...const import (
 )
 from .colors import luminance, resolve_color
 from .protocol import build_frame, xor_checksum
-
-_HAS_CYRILLIC = re.compile(r"[\u0400-\u04FF]")  # Cyrillic Unicode block
-
-
-def _get_system_font_path(font_name: str) -> str | None:
-    """Find system font file path by name (case-insensitive)."""
-    system_font_dirs = [
-        r"C:\Windows\Fonts",  # Windows
-        "/usr/share/fonts",   # Linux
-        "/usr/local/share/fonts",
-        "/System/Library/Fonts",  # macOS
-        "/Library/Fonts",
-        os.path.expanduser("~/Library/Fonts"),
-    ]
-    for font_dir in system_font_dirs:
-        if os.path.isdir(font_dir):
-            # Direct match
-            sys_path = os.path.join(font_dir, font_name)
-            if os.path.exists(sys_path):
-                return sys_path
-            # Case-insensitive search
-            for fname in os.listdir(font_dir):
-                if fname.lower() == font_name.lower():
-                    return os.path.join(font_dir, fname)
-    return None
 
 
 def _encode_column_plane(
@@ -172,28 +145,13 @@ def _render_text_bitmap(
     if not text:
         text = " "
 
-    # Detect Cyrillic to choose appropriate font
-    has_cyrillic = bool(_HAS_CYRILLIC.search(text))
-
-    # Use bundled Galmuri font (Latin pixel-perfect), fallback to system font for Cyrillic
+    # Use bundled NotoSans-Regular.ttf (supports Latin + Cyrillic + more)
     font_size = max(10, int(height * 0.85))
-    if has_cyrillic:
-        # System font with Cyrillic support (Arial, DejaVu Sans, etc.)
-        font_path = _get_system_font_path("arial.ttf")
-        if font_path:
-            try:
-                font = ImageFont.truetype(font_path, font_size)
-            except OSError:
-                font = ImageFont.load_default()
-        else:
-            font = ImageFont.load_default()
-    else:
-        # Bundled Galmuri font (Latin pixel-perfect)
-        font_path = Path(__file__).resolve().parents[2] / "fonts" / "galmuri" / "Galmuri14.ttf"
-        try:
-            font = ImageFont.truetype(str(font_path), font_size)
-        except OSError:
-            font = ImageFont.load_default()
+    font_path = Path(__file__).resolve().parents[2] / "fonts" / "NotoSans-Regular.ttf"
+    try:
+        font = ImageFont.truetype(str(font_path), font_size)
+    except OSError:
+        font = ImageFont.load_default()
 
     dummy = Image.new("1", (1, 1))
     draw = ImageDraw.Draw(dummy)
