@@ -1,4 +1,5 @@
 import os
+import re
 
 from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.exceptions import HomeAssistantError
@@ -62,6 +63,22 @@ def _make_context(hass, *, default_font, palette):
     )
 
 
+_HAS_CYRILLIC = re.compile(r"[\u0400-\u04FF]")  # Cyrillic Unicode block
+
+
+def _choose_font(payload) -> str:
+    """Return font name: Galmuri14.ttf for Latin, system font with Cyrillic support if needed."""
+    if not isinstance(payload, list):
+        return "Galmuri14.ttf"
+    for element in payload:
+        if isinstance(element, dict) and element.get("type") == "text":
+            value = str(element.get("value", ""))
+            if _HAS_CYRILLIC.search(value):
+                # Use system font that supports Cyrillic (Arial, DejaVu Sans, etc.)
+                return "Arial"
+    return "Galmuri14.ttf"
+
+
 def render_image(entity_id, device, service, hass):
     color_type = device.color_type
 
@@ -91,6 +108,9 @@ def render_image(entity_id, device, service, hass):
                     size = element.get("size", 14)
                     element["y"] = max(0, (device.height - size) // 2)
 
+    # Choose font based on text content (Cyrillic -> system font)
+    font_name = _choose_font(payload)
+
     try:
         return render(
             payload=payload,
@@ -99,7 +119,7 @@ def render_image(entity_id, device, service, hass):
             rotate=int(service.data.get("rotate", 0)),
             rotate_mode="canvas",  # fixed resolution LED sign panel
             background=bg_name,
-            context=_make_context(hass, default_font="Galmuri14.ttf", palette=palette),
+            context=_make_context(hass, default_font=font_name, palette=palette),
         )
     except RenderError as err:
         raise HomeAssistantError(str(err)) from err

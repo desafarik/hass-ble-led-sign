@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from ...const import (
 )
 from .colors import luminance, resolve_color
 from .protocol import build_frame, xor_checksum
+
+_HAS_CYRILLIC = re.compile(r"[\u0400-\u04FF]")  # Cyrillic Unicode block
 
 
 def _encode_column_plane(
@@ -145,14 +148,24 @@ def _render_text_bitmap(
     if not text:
         text = " "
 
-    # Use bundled Galmuri font (has Cyrillic + Latin, pixel-perfect)
+    # Detect Cyrillic to choose appropriate font
+    has_cyrillic = bool(_HAS_CYRILLIC.search(text))
+
+    # Use bundled Galmuri font (Latin pixel-perfect), fallback to system font for Cyrillic
     font_size = max(10, int(height * 0.85))
-    font_path = Path(__file__).resolve().parents[2] / "fonts" / "galmuri" / "Galmuri14.ttf"
-    try:
-        font = ImageFont.truetype(str(font_path), font_size)
-    except OSError:
-        # Fallback to default if bundled font missing
-        font = ImageFont.load_default()
+    if has_cyrillic:
+        # System font with Cyrillic support (Arial, DejaVu Sans, etc.)
+        try:
+            font = ImageFont.truetype("arial.ttf", font_size)
+        except OSError:
+            font = ImageFont.load_default()
+    else:
+        # Bundled Galmuri font (Latin pixel-perfect)
+        font_path = Path(__file__).resolve().parents[2] / "fonts" / "galmuri" / "Galmuri14.ttf"
+        try:
+            font = ImageFont.truetype(str(font_path), font_size)
+        except OSError:
+            font = ImageFont.load_default()
 
     dummy = Image.new("1", (1, 1))
     draw = ImageDraw.Draw(dummy)
