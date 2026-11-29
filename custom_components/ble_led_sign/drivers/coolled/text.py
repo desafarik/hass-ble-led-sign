@@ -301,15 +301,38 @@ def build_text_frames(
     rows: int = 12,
     color_type: int = COLOR_TYPE_SINGLE,
     text_color: tuple[int, int, int] = (255, 255, 255),
+    animation: int = 0,
+    speed: int = 0,
+    rainbow: int = 0,
+    bg_color: tuple[int, int, int] = (0, 0, 0),
 ) -> list[bytes]:
-    """Build framed text packets for CoolLED 1248 protocol."""
+    """Build framed text packets for CoolLED 1248 protocol.
+
+    For animated text (animation > 0): uses single-plane mode (mono)
+    as controller doesn't support 3-plane RGB with animation.
+    For static text on RGB matrices: uses 3-plane RGB.
+    """
+    # For animated text, force mono mode (single plane)
+    effective_color_type = COLOR_TYPE_SINGLE if animation > 0 else color_type
+
     char_widths, matrix = _render_text_bitmap(
-        text, rows, color_type=color_type, text_color=text_color
+        text, rows, color_type=effective_color_type, text_color=text_color
     )
     while len(char_widths) < 80:
         char_widths.append(0)
 
-    payload_body: list[int] = [0x00] * 24
+    # Build 24-byte header with animation parameters
+    # Header structure (based on protocol analysis):
+    # [0] animation mode, [1] speed, [2] rainbow, [3-5] bg_color RGB, rest reserved
+    header = [0x00] * 24
+    header[0] = animation & 0xFF
+    header[1] = speed & 0xFF
+    header[2] = rainbow & 0xFF
+    header[3] = bg_color[0] & 0xFF
+    header[4] = bg_color[1] & 0xFF
+    header[5] = bg_color[2] & 0xFF
+
+    payload_body = header
     payload_body.append(len(text) & 0xFF)
     payload_body.extend(char_widths[:80])
     data_len = len(matrix)

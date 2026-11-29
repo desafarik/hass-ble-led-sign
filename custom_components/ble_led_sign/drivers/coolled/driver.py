@@ -49,10 +49,23 @@ class CoolledDriver(BaseLedDriver):
         write_delay_ms: int,
         text: str,
         text_color: tuple[int, int, int] = (255, 255, 255),
+        animation: int = 0,
+        speed: int = 0,
+        rainbow: int = 0,
+        bg_color: tuple[int, int, int] = (0, 0, 0),
         **options,
     ) -> bool:
         return await writer.send_text(
-            ble_device, device, password, write_delay_ms, text, text_color=text_color
+            ble_device,
+            device,
+            password,
+            write_delay_ms,
+            text,
+            text_color=text_color,
+            animation=animation,
+            speed=speed,
+            rainbow=rainbow,
+            bg_color=bg_color,
         )
 
     async def send_image(

@@ -169,9 +169,11 @@ class CoolledClient:
         self,
         text: str,
         text_color: tuple[int, int, int] = (255, 255, 255),
+        animation: int = 0,
+        speed: int = 0,
+        rainbow: int = 0,
+        bg_color: tuple[int, int, int] = (0, 0, 0),
     ) -> None:
-        # Native text command (0x02) now supports RGB via 3 sequential planes (R,G,B)
-        # matching Arduino LED1248 protocol. Works for all color types.
         await self._write(cmd_begin_transfer())
         frames = await to_thread(
             lambda: build_text_frames(
@@ -179,6 +181,10 @@ class CoolledClient:
                 self.device.rows,
                 color_type=self.device.color_type,
                 text_color=text_color,
+                animation=animation,
+                speed=speed,
+                rainbow=rainbow,
+                bg_color=bg_color,
             )
         )
         await self._send_chunked_transfer(frames)
